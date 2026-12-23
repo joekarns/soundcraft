@@ -765,6 +765,81 @@ fn transport(app: &mut SoundApp, ui: &mut Ui) {
     });
 }
 
+/// Height of the transport bar along the Edit window's foot.
+pub const BOTTOM_BAR_HEIGHT: f32 = 36.0;
+
+/// The transport bar along the Edit window's foot, centred: loop, the locate and play keys in one row, the main
+/// counter (click for its time format) and the tempo. It runs the same commands as the toolbar's transport keys.
+pub fn bottom_bar(app: &mut SoundApp, ui: &mut Ui) {
+    let t = Tokens::current();
+    let full = ui.max_rect();
+    ui.painter().rect_filled(full, 0.0, t.toolbar_bg);
+    ui.painter().hline(full.x_range(), full.min.y + 0.5, Stroke::new(1.0, t.group_border));
+    let size = vec2(34.0, 26.0);
+    let gap = 3.0;
+    let (counter_w, tempo_w, space) = (170.0, 120.0, 14.0);
+    let width = 8.0 * size.x + 7.0 * gap + 2.0 * space + counter_w + tempo_w;
+    let playing = app.is_playing();
+    let recording = app.engine.transport.recording;
+    let looped = app.engine.session().edit.loop_playback;
+    let main_fmt = app.engine.session().edit.main_counter;
+    let bpm = {
+        let s = app.engine.session();
+        s.tempo.tempo_at_tick(s.tempo.samples_to_ticks(app.position(), s.sample_rate))
+    };
+    ui.horizontal_centered(|ui| {
+        ui.add_space(((full.width() - width) / 2.0).max(8.0));
+        ui.spacing_mut().item_spacing.x = gap;
+        if icon_button(ui, size, "loop", looped, "Loop Playback (Cmd+Shift+L)").clicked() {
+            let _ = app.run("options.loop_playback", json!({}));
+        }
+        for (icon, cmd, tip) in [
+            ("rtz", "transport.rtz", "Return to Zero (Home)"),
+            ("rewind", "transport.rewind", "Rewind"),
+            ("ffwd", "transport.fast_forward", "Fast Forward"),
+            ("end", "transport.go_to_end", "Go to End (End)"),
+        ] {
+            if icon_button(ui, size, icon, false, tip).clicked() {
+                let _ = app.run(cmd, json!({}));
+            }
+        }
+        let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+        key(ui.painter(), r, &resp, key_fill(&resp));
+        icons::draw(ui.painter(), r.shrink(5.0), "stop", if playing { t.text } else { t.accent });
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::localization::text("Stop")));
+        if resp.on_hover_text(crate::localization::text("Stop (Space)")).clicked() {
+            let _ = app.run("transport.stop", json!({}));
+        }
+        play_button(app, ui, size);
+        let (r, resp) = ui.allocate_exact_size(size, Sense::click());
+        key(ui.painter(), r, &resp, if recording { Color32::from_rgb(110, 30, 30) } else { key_fill(&resp) });
+        icons::draw(ui.painter(), r.shrink(5.0), "record", t.rec);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, recording, crate::localization::text("Record")));
+        let resp = resp.on_hover_text(crate::localization::text("Record (F12 or Cmd+Space)"));
+        if let Some(why) = app.record_hint() {
+            egui::Tooltip::for_widget(&resp).show(|ui| ui.label(why));
+        }
+        if resp.clicked() {
+            let _ = app.run("transport.record", json!({}));
+        }
+        ui.add_space(space - gap);
+        // The main counter: the playhead in the main counter's format; a click picks another format.
+        let (r, resp) = ui.allocate_exact_size(vec2(counter_w, size.y), Sense::click());
+        ui.painter().rect(r, CornerRadius::same(3), t.counter_bg, Stroke::new(1.0, t.counter_border), StrokeKind::Inside);
+        let text = fmt_pos(app, app.engine.counter_position(), main_fmt);
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, crate::localized_format!("Main counter {text}", text = text)));
+        ui.painter().text(pos2(r.max.x - 20.0, r.center().y), Align2::RIGHT_CENTER, &text, mono(16.0), t.counter_text);
+        icons::draw(ui.painter(), Rect::from_center_size(pos2(r.max.x - 10.0, r.center().y), vec2(9.0, 9.0)), "triangle_down", t.text_dim);
+        format_menu(app, &resp, main_fmt, "view.main_counter");
+        ui.add_space(space - gap);
+        // The tempo at the playhead, edited as the toolbar's tempo readout edits it.
+        let (r, _) = ui.allocate_exact_size(vec2(tempo_w, size.y), Sense::hover());
+        ui.painter().rect(r, CornerRadius::same(3), t.counter_bg, Stroke::new(1.0, t.counter_border), StrokeKind::Inside);
+        ui.painter().text(pos2(r.min.x + 8.0, r.center().y), Align2::LEFT_CENTER, crate::localization::text("Tempo"), regular(11.0), t.counter_label);
+        tempo_value(app, ui, r.max.x - 10.0, r.center().y, bpm);
+    });
+}
+
 /// Count-off, meter and tempo readouts; the tempo value edits the event at or before the playhead.
 fn tempo_meter(app: &mut SoundApp, ui: &mut Ui) {
     let t = Tokens::current();

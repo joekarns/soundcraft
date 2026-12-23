@@ -130,6 +130,23 @@ fn strip_buttons(app: &mut SoundApp, ui: &mut Ui, track: &Track, strip_r: Rect) 
         node.set_has_popup(egui::accesskit::HasPopup::Menu);
         node.set_expanded(open);
     });
+    // The channel key, under the round button: opens this track's channel window, or closes it when it shows this track.
+    if h >= 30.0 {
+        let er = at(2.0, 15.0, 10.0, 11.0);
+        let eresp = ui.interact(er, ui.scope_id().with(("channel_key", id.0)), Sense::click());
+        let open = app.ui.channel_window == Some(id);
+        ui.painter().rect_filled(er, 2.0, shade(strip, if eresp.hovered() || open { 0.6 } else { 0.45 }));
+        ui.painter().text(er.center() - vec2(0.0, 0.5), Align2::CENTER_CENTER, "e", bold(10.0), ink);
+        let label = crate::localization::text("Channel window");
+        let name = crate::localized_format!("{} for {}", label, track.name);
+        eresp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, ui.is_enabled(), open, &name));
+        if eresp.has_focus() {
+            ui.painter().rect_stroke(er.expand(1.0), 2.0, Stroke::new(1.5, focus_ring_on(&[strip], &Tokens::current())), StrokeKind::Outside);
+        }
+        if eresp.on_hover_text(label).clicked() {
+            let _ = app.run("window.channel", json!({"track": id.0}));
+        }
+    }
     if h >= 40.0 && track.kind.has_playlist() {
         let ar = at(3.0, h - 12.0, 9.0, 9.0);
         let aresp = ui.interact(ar, ui.scope_id().with(("auto_lane", id.0)), Sense::click());

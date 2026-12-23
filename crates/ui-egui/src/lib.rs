@@ -19,6 +19,7 @@ pub mod agents;
 pub mod appearance;
 pub mod bounce;
 pub mod channel_titles;
+pub mod channel_window;
 pub mod control;
 pub mod credits;
 pub mod dialogs;
@@ -28,6 +29,7 @@ pub mod fonts;
 pub mod framework;
 pub mod icons;
 pub mod import;
+pub mod inspector;
 pub mod localization;
 #[cfg(any(unix, windows))]
 pub mod media_catalog;
@@ -127,6 +129,10 @@ pub struct UiState {
     pub show_plugin_browser: bool,
     /// The slot panel, filling an empty insert slot.
     pub show_plugin_slot: bool,
+    /// The Track Inspector: the selected track's channel strip, docked at the Edit window's left edge.
+    pub show_inspector: bool,
+    /// The transport bar along the Edit window's foot.
+    pub show_transport_bar: bool,
     pub show_session_info: bool,
     pub show_audio_health: bool,
     pub show_about: bool,
@@ -154,6 +160,9 @@ pub struct UiState {
     /// The track in the Output window.
     #[serde(skip)]
     pub output_window: Option<TrackId>,
+    /// The track in the channel window.
+    #[serde(skip)]
+    pub channel_window: Option<TrackId>,
     pub audiosuite: Option<String>,
     pub status: String,
     /// A status message screen readers should hear: published as a live region while the status
@@ -276,6 +285,8 @@ impl Default for UiState {
             show_plugins: false,
             show_plugin_browser: false,
             show_plugin_slot: false,
+            show_inspector: false,
+            show_transport_bar: false,
             show_session_info: false,
             show_audio_health: false,
             show_about: false,
@@ -290,6 +301,7 @@ impl Default for UiState {
             plugin_window_focus: plugin_windows::FocusRequests::default(),
             send_window: None,
             output_window: None,
+            channel_window: None,
             audiosuite: None,
             status: String::new(),
             announcement: String::new(),

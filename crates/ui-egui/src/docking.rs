@@ -31,11 +31,22 @@ pub enum Panel {
     Plugins,
     PluginBrowser,
     PluginSlot,
+    Inspector,
 }
 
 impl Panel {
-    pub const ALL: &[Self] =
-        &[Self::Canvas, Self::Tracks, Self::Clips, Self::Midi, Self::Memory, Self::History, Self::Plugins, Self::PluginBrowser, Self::PluginSlot];
+    pub const ALL: &[Self] = &[
+        Self::Canvas,
+        Self::Tracks,
+        Self::Clips,
+        Self::Midi,
+        Self::Memory,
+        Self::History,
+        Self::Plugins,
+        Self::PluginBrowser,
+        Self::PluginSlot,
+        Self::Inspector,
+    ];
     fn label(self) -> &'static str {
         match self {
             Self::Canvas => "Session",
@@ -47,6 +58,7 @@ impl Panel {
             Self::Plugins => "Plugin Manager",
             Self::PluginBrowser => "Plugin Browser",
             Self::PluginSlot => "Insert Plugin",
+            Self::Inspector => "Track Inspector",
         }
     }
 }
@@ -111,6 +123,8 @@ fn default_dock(panel: Panel) -> Option<(DockEdge, f32)> {
         Panel::Tracks => Some((DockEdge::Start, TRACKS_WIDTH)),
         // The slot panel opens as a tab beside Clips, in the end dock.
         Panel::Clips | Panel::PluginSlot => Some((DockEdge::End, CLIPS_WIDTH)),
+        // A column of its own at the start edge, not a tab behind Tracks and Groups.
+        Panel::Inspector => Some((DockEdge::Start, crate::inspector::width())),
         _ => None,
     }
 }
@@ -280,7 +294,9 @@ fn set_visible(workspace: &mut Workspace, panel: Panel, visible: bool) -> Result
             return next.apply(Action::close(panel), false, permissions).map(drop);
         }
         let dock = default_dock(panel);
+        // The inspector gets its own column, so it never joins another panel's group as a tab.
         if let Some((side, _)) = dock
+            && panel != Panel::Inspector
             && let Some(anchor) = next.layout().root.as_ref().and_then(|root| dock_panel(root, side))
         {
             return next.set_visible(panel, true, Some(anchor), false, permissions);
@@ -294,6 +310,16 @@ fn set_visible(workspace: &mut Workspace, panel: Panel, visible: bool) -> Result
             return Ok(());
         }
         let open = Action::open(panel, None);
+        // A new dock only goes on an edge that has none, so when the Tracks and Groups dock is there the inspector
+        // becomes a column of its own in that dock, at the window edge.
+        if panel == Panel::Inspector
+            && let Some((side, width)) = dock
+            && let Some(anchor) = next.layout().root.as_ref().and_then(|root| dock_panel(root, side))
+        {
+            let place = Action::move_panel(panel, Target::at(anchor, DockPlacement::column(false)));
+            next.apply_all(vec![open, place, Action::resize_column(panel, width)], false, permissions)?;
+            return next.apply(Action::activate(panel), false, permissions).map(drop);
+        }
         let actions = match (dock, default_float(panel)) {
             (Some((side, width)), _) => vec![open, Action::move_panel(panel, Target::new_dock(side)), Action::resize_column(panel, width)],
             (None, Some(rect)) => vec![open, Action::float(panel, rect)],
@@ -509,6 +535,7 @@ fn sync(workspace: &mut Workspace, app: &crate::SoundApp, edit: bool, here: Opti
     }
     if edit {
         set_visible(workspace, Panel::Clips, app.ui.show_clip_list)?;
+        set_visible(workspace, Panel::Inspector, app.ui.show_inspector)?;
         set_visible(workspace, Panel::Midi, app.ui.show_midi_editor)?;
         // Asked for (Step Sequencer, Bring to Front) while a tab behind another: brought to the front.
         if app.ui.reveal_midi_editor && workspace.layout().panel_state(&Panel::Midi) == PanelState::Open {
@@ -560,6 +587,7 @@ fn publish_visibility(app: &mut crate::SoundApp, workspace: &Workspace, edit: bo
     }
     if edit {
         app.ui.show_clip_list = layout.contains(&Panel::Clips);
+        app.ui.show_inspector = layout.contains(&Panel::Inspector);
         app.ui.show_midi_editor = layout.contains(&Panel::Midi);
         app.ui.reveal_midi_editor = false;
     }
@@ -815,6 +843,7 @@ impl DockPanels<Panel> for Panels<'_> {
             Panel::Plugins => crate::plugin_manager::show(app, ui),
             Panel::PluginBrowser => crate::plugin_browser::show(app, ui),
             Panel::PluginSlot => crate::plugin_slot::show(app, ui),
+            Panel::Inspector => crate::inspector::show(app, ui),
         }
     }
 
@@ -922,6 +951,7 @@ fn panel_limits(panel: &Panel) -> SizeLimits {
         Panel::Plugins => (vec2(320.0, 240.0), SizeLimits::BOUND),
         Panel::PluginBrowser => (vec2(720.0, 360.0), SizeLimits::BOUND),
         Panel::PluginSlot => (vec2(340.0, 360.0), SizeLimits::BOUND),
+        Panel::Inspector => (vec2(crate::inspector::width(), 200.0), 400.0),
     };
     SizeLimits::new(min, vec2(max_width, SizeLimits::BOUND))
 }

@@ -75,6 +75,12 @@ pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     drive_drag(app, ui.ctx());
     egui::Panel::top("edit_toolbar").exact_size(toolbar::HEIGHT).frame(egui::Frame::NONE.fill(t.toolbar_bg)).show(ui, |ui| toolbar::show(app, ui));
     status_bar(app, ui);
+    if app.ui.show_transport_bar {
+        egui::Panel::bottom("transport_bar")
+            .exact_size(toolbar::BOTTOM_BAR_HEIGHT)
+            .frame(egui::Frame::NONE.fill(t.toolbar_bg))
+            .show(ui, |ui| toolbar::bottom_bar(app, ui));
+    }
     egui::Panel::bottom("lower_dock_tabs").exact_size(22.0).frame(egui::Frame::NONE.fill(t.panel_bg2)).show(ui, |ui| dock_tabs(app, ui));
     if app.ui.show_universe {
         egui::Panel::top("universe").exact_size(64.0).frame(egui::Frame::NONE.fill(Tokens::current().universe_bg)).show(ui, |ui| universe(app, ui));

@@ -29,6 +29,9 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("window.memory_locations", "Memory Locations", "Window > Memory Locations", Some("Cmd+5")),
     ("window.undo_history", "Undo History", "Window > Undo History", None),
     ("window.plugins", "Plugin Manager", "Window > Plugin Manager", None),
+    ("window.inspector", "Track Inspector", "Window > Track Inspector", None),
+    ("window.transport_bar", "Transport Bar", "Window > Transport Bar", None),
+    ("window.channel", "Channel Window", "", None),
     ("window.plugin_browser", "Plugin Browser", "Window > Plugin Browser", None),
     ("ui.plugin_slot", "Insert Plugin", "", None),
     ("window.clip_list", "Clip List", "Window > Clip List", None),
@@ -283,6 +286,10 @@ pub fn tree() -> Vec<MenuNode> {
     // Our own windows: one looks after the plugins installed, the other picks plugins to use in the session.
     insert_path(&mut roots, "Window > Plugin Manager");
     insert_path(&mut roots, "Window > Plugin Browser");
+    // The selected track's channel strip, docked at the Edit window's left edge.
+    insert_path(&mut roots, "Window > Track Inspector");
+    // The transport keys, counter and tempo in a bar along the Edit window's foot.
+    insert_path(&mut roots, "Window > Transport Bar");
     // Not in the observed catalog either; Pro Tools lists it right under Identify Sync Point.
     if let Some(clip) = roots.iter_mut().find(|n| n.path == "Clip") {
         let at = clip.children.iter().position(|n| n.path == "Clip > Identify Sync Point").map_or(clip.children.len(), |i| i + 1);
@@ -584,6 +591,8 @@ fn checked_state(app: &SoundApp, path: &str, id: Option<&str>) -> bool {
     let e = &app.engine.session().edit;
     match id {
         Some("window.plugins") => app.ui.show_plugins,
+        Some("window.inspector") => app.ui.show_inspector,
+        Some("window.transport_bar") => app.ui.show_transport_bar,
         Some("window.plugin_browser") => app.ui.show_plugin_browser,
         Some("options.loop_playback") => e.loop_playback,
         Some("options.loop_record") => e.loop_record,
@@ -835,6 +844,33 @@ fn wants_dialog(id: &str) -> bool {
     DIALOG_COMMANDS.contains(&id) || id == "file.score_setup" || crate::dialogs::takes_path(id)
 }
 
+/// `window.inspector {value?}`: show or hide the Track Inspector (`value` sets it; absent, it toggles). It lives in the
+/// Edit window, so shown from the Mix window it brings the Edit window forward too.
+fn toggle_inspector(app: &mut SoundApp, p: &Value) -> Value {
+    app.ui.show_inspector = p.get("value").and_then(Value::as_bool).unwrap_or(!app.ui.show_inspector);
+    if app.ui.show_inspector && !app.ui.mix_separate {
+        app.ui.window = MainWindow::Edit;
+    }
+    json!({"value": app.ui.show_inspector})
+}
+
+/// `window.channel {track?}`: open the channel window on the track (by id or name; absent, the first selected track),
+/// or close it when it already shows that track → `{track: id or null}`, the track it now shows.
+fn channel_window_command(app: &mut SoundApp, p: &Value) -> Result<Value, String> {
+    let s = app.engine.session();
+    let track = match p.get("track") {
+        None | Some(Value::Null) => s.edit.selected_tracks.first().copied().ok_or("no track given and none selected")?,
+        Some(Value::Number(n)) => {
+            let id = soundcraft_model::TrackId(n.as_u64().ok_or("`track` must be a track id or name")?);
+            s.track(id).map(|t| t.id).ok_or_else(|| format!("no track {id:?}"))?
+        }
+        Some(Value::String(name)) => s.tracks.iter().find(|t| t.name == *name).map(|t| t.id).ok_or_else(|| format!("no track named `{name}`"))?,
+        Some(_) => return Err("`track` must be a track id or name".into()),
+    };
+    crate::channel_window::toggle(app, track);
+    Ok(json!({"track": app.ui.channel_window.map(|t| t.0)}))
+}
+
 /// Handle UI-layer commands. Returns None when `id` is not a UI command.
 /// `ui.plugin_slot {track?, slot}` (track defaults to the selected one) brings the docked slot panel forward to fill that empty insert slot;
 /// `{}` brings it forward aimed at no slot (an insert goes on the selected track's first free slot); `{value: false}` closes it.
@@ -885,6 +921,9 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
     }
     if id == "ui.plugin_slot" {
         return Some(plugin_slot_command(app, p));
+    }
+    if id == "window.channel" {
+        return Some(channel_window_command(app, p));
     }
     if id == "ui.audio_device" {
         return Some(crate::windows::audio_device_command(app, p));
@@ -954,6 +993,8 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
         "window.big_counter" => toggle(&mut app.ui.show_big_counter),
         "window.memory_locations" => toggle(&mut app.ui.show_memory_locations),
         "window.undo_history" => toggle(&mut app.ui.show_undo_history),
+        "window.inspector" => toggle_inspector(app, p),
+        "window.transport_bar" => toggle(&mut app.ui.show_transport_bar),
         "window.plugins" => {
             let shown = toggle(&mut app.ui.show_plugins);
             if app.ui.show_plugins {

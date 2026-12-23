@@ -37,6 +37,18 @@ pub fn strip_width(narrow: bool) -> f32 {
     if narrow { 64.0 } else { 98.0 }
 }
 
+/// One track's strip on its own, `h` tall, as the Track Inspector shows it: no folder frame lines or colour bands.
+/// Returns the height its controls need, so the caller can make room for them next frame.
+pub(crate) fn lone_strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, h: f32) -> f32 {
+    strip(app, ui, id, StripPlace { chain: &[], frame_sides: (0.0, 0.0), bands: None, controls_only: false }, false, 0.0, h).needed
+}
+
+/// One track's pan, Mute, Solo and other toggles, fader, meter and name, `h` tall, without its inserts, sends or
+/// routing: the channel window's right-hand column. Returns the height its controls need.
+pub(crate) fn strip_controls(app: &mut SoundApp, ui: &mut Ui, id: TrackId, h: f32) -> f32 {
+    strip(app, ui, id, StripPlace { chain: &[], frame_sides: (0.0, 0.0), bands: None, controls_only: true }, false, 0.0, h).needed
+}
+
 pub fn show(app: &mut SoundApp, ui: &mut Ui) {
     // The Edit window's status line is not on screen here, so a status (a warning or an error) shows here too.
     // A long one (a long file name) wraps, so a narrow window shows it, up to three lines: the
@@ -219,7 +231,15 @@ pub(crate) fn content(app: &mut SoundApp, ui: &mut Ui) {
                 .zip(&sides)
                 .map(|((id, chain), frame_sides)| {
                     let bands = color.then(|| tracks.get(id).map(|track| band_colours(&tracks, track, chain))).flatten();
-                    strip(app, ui, *id, StripPlace { chain, frame_sides: *frame_sides, bands }, scroll_to == Some(*id), deep_top, h)
+                    strip(
+                        app,
+                        ui,
+                        *id,
+                        StripPlace { chain, frame_sides: *frame_sides, bands, controls_only: false },
+                        scroll_to == Some(*id),
+                        deep_top,
+                        h,
+                    )
                 })
                 .collect();
             let columns: Vec<Rect> = drawn.iter().map(|d| d.column).collect();
@@ -614,6 +634,8 @@ struct StripPlace<'a> {
     chain: &'a [TrackId],
     frame_sides: (f32, f32),
     bands: Option<([Color32; BAND_ROWS], usize)>,
+    /// Only pan, the toggles, the fader and the name: the channel window shows the rest in its own columns.
+    controls_only: bool,
 }
 
 struct StripLayout {
@@ -628,7 +650,7 @@ struct StripLayout {
 /// the margin; every strip is as wide, however deep it is nested. With Track Color shown, the colour bands at its top and
 /// foot take their height from the controls' area, so the fader gives it up.
 fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, place: StripPlace, scroll_here: bool, deep_top: f32, h: f32) -> StripLayout {
-    let StripPlace { chain, frame_sides, bands } = place;
+    let StripPlace { chain, frame_sides, bands, controls_only } = place;
     let t = Tokens::current();
     let session = app.engine.session_arc();
     let Some(track) = session.track(id) else { return StripLayout { column: Rect::NOTHING, needed: 0.0, comments: None } };
@@ -684,19 +706,21 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, place: StripPlace, scroll
     };
     // Preamp and instrument rows keep their height on every strip so sections line up;
     // their controls only appear on tracks with an input.
-    y = preamp_section(app, ui, &cx, y);
-    y = instrument_section(app, ui, &cx, y);
-    y = slot_sections(app, ui, &cx, y);
-    y = eq_section(ui, &cx, app.engine.session().sample_rate.hz() as f32, y);
-    y = io_section(app, ui, &cx, y);
-    y = group_selector(app, ui, &cx, y);
+    if !controls_only {
+        y = preamp_section(app, ui, &cx, y);
+        y = instrument_section(app, ui, &cx, y);
+        y = slot_sections(app, ui, &cx, y);
+        y = eq_section(ui, &cx, app.engine.session().sample_rate.hz() as f32, y);
+        y = io_section(app, ui, &cx, y);
+        y = group_selector(app, ui, &cx, y);
+    }
     y = pan_section(app, ui, &cx, y);
     y = toggle_rows(app, ui, &cx, y);
     let needed = y - r.min.y + MIN_FADER_H + cx.foot_h();
     fader_and_meter(app, ui, &cx, y);
     name_and_readout(app, ui, &cx);
     // Drawn last so keyboard focus reaches it after the fader and the volume readout, as it sits under them.
-    let comments = comments_section(app, ui, &cx);
+    let comments = if controls_only { None } else { comments_section(app, ui, &cx) };
     StripLayout { column, needed, comments }
 }
 
