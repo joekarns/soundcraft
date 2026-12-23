@@ -330,7 +330,11 @@ fn slot_tip(name: &str, mac: bool, many: &str) -> String {
     // A plain drag moves the plugin and an Alt drag copies it; with the bypass keys held, a drag is
     // the bypass gesture's (see `insert_drag`).
     tip.push('\n');
-    tip.push_str(&crate::localized_format!("drag to move · {alt}drag to copy", alt = if mac { "⌥" } else { "Alt+" }));
+    tip.push_str(&crate::localized_format!(
+        "drag to move · hold {alt} or {cmd} at the drop to copy",
+        alt = if mac { "⌥" } else { "Alt" },
+        cmd = if mac { "⌘" } else { "Ctrl" }
+    ));
     for g in &modifiers::BYPASS {
         tip.push('\n');
         tip.push_str(&crate::localization::text(g.help).replace("{keys}", &g.keys.label(mac)));

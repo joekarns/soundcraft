@@ -1,5 +1,5 @@
 //! Dragging an insert moves it to the slot it's dropped on, on the same or another track; Alt
-//! (Option) at the drop copies it (#638, #2000). A hosted plugin's settings go with it.
+//! (Option) at the drop, or Cmd/Ctrl pressed once the drag is under way, copies it (#638, #2000). A hosted plugin's settings go with it.
 
 use egui::{DragAndDrop, Event, Key, Modifiers, Rect};
 use egui_kittest::{
@@ -97,6 +97,21 @@ fn alt_dragging_an_insert_copies_it() {
     let (from, to) = (slot(&h, 'A', "Vox"), slot(&h, 'B', "Gtr"));
     drag(&mut h, from, to);
     h.event(Event::ModifiersChanged(Modifiers::ALT));
+    drop(&mut h, to);
+    h.event(Event::ModifiersChanged(Modifiers::NONE));
+    assert_eq!(insert(&h, "Vox", 0), a, "the original stays");
+    assert_eq!(insert(&h, "Gtr", 1), a);
+}
+
+/// Cmd/Ctrl can't start an insert drag (it belongs to the bypass gestures), so pressed once the drag is under way it
+/// copies, as Alt does.
+#[test]
+fn cmd_pressed_once_a_drag_is_under_way_copies_it() {
+    let mut h = mix();
+    let a = insert(&h, "Vox", 0);
+    let (from, to) = (slot(&h, 'A', "Vox"), slot(&h, 'B', "Gtr"));
+    drag(&mut h, from, to);
+    h.event(Event::ModifiersChanged(Modifiers::COMMAND | Modifiers::CTRL));
     drop(&mut h, to);
     h.event(Event::ModifiersChanged(Modifiers::NONE));
     assert_eq!(insert(&h, "Vox", 0), a, "the original stays");

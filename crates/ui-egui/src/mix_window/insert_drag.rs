@@ -1,6 +1,7 @@
 //! Dragging a used insert onto another insert slot, on its own track or another, moves it there
 //! with its settings, plugin state and automation (`mix.insert_transfer`), replacing what that
-//! slot held, as one undo step; Alt (Option on macOS) held at the drop copies it instead. Escape
+//! slot held, as one undo step; Alt (Option on macOS), or Cmd/Ctrl pressed once the drag is under
+//! way, held at the drop copies it instead. Escape
 //! cancels a drag, and so does a change under it (an Undo, another session opened): the drop then
 //! moves nothing. A drag takes the primary button only, and only its release drops. A drag
 //! doesn't start with Cmd/Ctrl or Shift held: those keys belong to the slot's bypass gestures,
@@ -12,6 +13,13 @@ use super::{SoundApp, Stroke, Tokens, TrackId, Ui, json};
 use crate::InsertDrag;
 use egui::{Rect, Response, Sense, StrokeKind};
 
+/// Whether a drop with these keys held copies the insert: Alt (Option), or Cmd/Ctrl pressed once the drag is under way.
+/// A drag doesn't start with Cmd/Ctrl held, since that press belongs to the bypass gestures, so holding it at the drop
+/// is free to mean copy.
+pub(crate) fn copies(mods: egui::Modifiers) -> bool {
+    mods.alt || mods.command
+}
+
 /// How a slot responds to the pointer: a used one can also be dragged.
 pub(super) fn sense(used: bool) -> Sense {
     if used { Sense::click_and_drag() } else { Sense::click() }
@@ -21,14 +29,13 @@ pub(super) fn sense(used: bool) -> Sense {
 /// insert dropped on it.
 pub(super) fn drag_and_drop(app: &mut SoundApp, ui: &Ui, resp: &Response, r: Rect, here: InsertDrag, used: bool) {
     let mods = ui.input(|i| i.modifiers);
-    if used && !mods.command && !mods.shift {
-        if resp.drag_started_by(egui::PointerButton::Primary) {
-            resp.dnd_set_drag_payload(here);
-            app.drag_origin = Some((app.doc_epoch, picked_up(app, here)));
-        }
-        if resp.dragged_by(egui::PointerButton::Primary) {
-            ui.ctx().set_cursor_icon(if mods.alt { egui::CursorIcon::Copy } else { egui::CursorIcon::Grabbing });
-        }
+    if used && !mods.command && !mods.shift && resp.drag_started_by(egui::PointerButton::Primary) {
+        resp.dnd_set_drag_payload(here);
+        app.drag_origin = Some((app.doc_epoch, picked_up(app, here)));
+    }
+    // Only while this slot's insert is the one carried: a Cmd/Ctrl drag over slots is a bypass gesture, not a move.
+    if used && resp.dragged_by(egui::PointerButton::Primary) && egui::DragAndDrop::has_payload_of_type::<InsertDrag>(ui.ctx()) {
+        ui.ctx().set_cursor_icon(if copies(mods) { egui::CursorIcon::Copy } else { egui::CursorIcon::Grabbing });
     }
     if resp.dnd_hover_payload::<InsertDrag>().is_some_and(|from| *from != here) {
         ui.painter().rect_stroke(r, 1.0, Stroke::new(2.0, Tokens::current().accent), StrokeKind::Inside);
@@ -38,7 +45,7 @@ pub(super) fn drag_and_drop(app: &mut SoundApp, ui: &Ui, resp: &Response, r: Rec
         && *from != here
     {
         let unchanged = app.drag_origin.take() == Some((app.doc_epoch, picked_up(app, *from)));
-        let done = if unchanged { drop_insert(app, *from, here, mods.alt) } else { Err(changed_under_drag(app)) };
+        let done = if unchanged { drop_insert(app, *from, here, copies(mods)) } else { Err(changed_under_drag(app)) };
         if let Err(e) = done {
             super::drop_notice::refuse(ui, notice_at(here), super::drop_notice::reason(&e));
         }
