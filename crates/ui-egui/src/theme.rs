@@ -236,6 +236,9 @@ pub struct Tokens {
     /// The marker behind a pre-fader send letter or under its compact arrow.
     pub slot_pre_fader: Color32,
     pub slot_bypassed: [Color32; 2],
+    /// An active insert's face (top, bottom) where the Mix shows its racks over its faders: a highlight of our own,
+    /// apart from the bypassed blue, that the slot's name reads on at 4.5:1.
+    pub slot_active: [Color32; 2],
     pub slot_mark: Color32,
     /// The MIDI Editor's Fretboard view: the neck's wood, its metal fret wires, the strings, the
     /// pearl inlays and nut, the marker of a note written in the clip with its label, and the
@@ -355,6 +358,7 @@ impl Tokens {
         slot_face: [Color32::from_rgb(92, 92, 92), Color32::from_rgb(75, 75, 75)],
         slot_pre_fader: Color32::from_rgb(132, 190, 231),
         slot_bypassed: [Color32::from_rgb(66, 96, 146), Color32::from_rgb(50, 76, 120)],
+        slot_active: [Color32::from_rgb(30, 98, 92), Color32::from_rgb(24, 80, 75)],
         slot_mark: Color32::from_rgb(159, 159, 159),
         fretboard: Color32::from_rgb(160, 112, 70),
         fret_wire: Color32::from_rgb(205, 207, 212),
@@ -458,6 +462,7 @@ impl Tokens {
         slot_face: [Color32::from_rgb(244, 245, 247), Color32::from_rgb(214, 216, 220)],
         slot_pre_fader: Color32::from_rgb(151, 200, 237),
         slot_bypassed: [Color32::from_rgb(190, 210, 240), Color32::from_rgb(160, 186, 228)],
+        slot_active: [Color32::from_rgb(150, 208, 198), Color32::from_rgb(124, 190, 180)],
         slot_mark: Color32::from_rgb(92, 95, 102),
         fretboard: Color32::from_rgb(120, 80, 48),
         fret_wire: Color32::from_rgb(200, 202, 206),

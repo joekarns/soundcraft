@@ -38,6 +38,7 @@ pub const UI_COMMANDS: &[(&str, &str, &str, Option<&str>)] = &[
     ("window.track_list", "Track List", "View > Other Displays > Track List", None),
     ("window.clip_list_view", "Clip List", "View > Other Displays > Clip List", None),
     ("window.narrow_mix", "Narrow Mix", "View > Narrow Mix", Some("Cmd+Alt+M")),
+    ("window.mix_racks", "Racks Over Faders", "View > Racks Over Faders", None),
     ("file.import_audio.cancel", "Cancel Import", "", None),
     ("window.session_info", "Session Info", "", None),
     ("window.audio_health", "Session Audio Health", "", None),
@@ -290,6 +291,12 @@ pub fn tree() -> Vec<MenuNode> {
     insert_path(&mut roots, "Window > Track Inspector");
     // The transport keys, counter and tempo in a bar along the Edit window's foot.
     insert_path(&mut roots, "Window > Transport Bar");
+    // The Mix strips' routing, inserts and sends at the top and short faders at the foot, right under Narrow Mix.
+    if let Some(view) = roots.iter_mut().find(|n| n.path == "View") {
+        let path = "View > Racks Over Faders";
+        let at = view.children.iter().position(|n| n.path == "View > Narrow Mix").map_or(view.children.len(), |i| i + 1);
+        view.children.insert(at, MenuNode { label: "Racks Over Faders".into(), path: path.into(), children: Vec::new() });
+    }
     // Not in the observed catalog either; Pro Tools lists it right under Identify Sync Point.
     if let Some(clip) = roots.iter_mut().find(|n| n.path == "Clip") {
         let at = clip.children.iter().position(|n| n.path == "Clip > Identify Sync Point").map_or(clip.children.len(), |i| i + 1);
@@ -616,6 +623,7 @@ fn checked_state(app: &SoundApp, path: &str, id: Option<&str>) -> bool {
         Some("window.track_list") => app.ui.show_tracks_list,
         Some("window.clip_list_view") | Some("window.clip_list") => app.ui.show_clip_list,
         Some("window.narrow_mix") => app.ui.narrow_mix,
+        Some("window.mix_racks") => app.ui.mix_racks,
         Some("window.renderer") => app.extra.show_renderer,
         Some("window.ui_customization") => app.extra.show_ui_customization,
         Some("window.config_auto_update") => app.extra.auto_update_config,
@@ -1014,6 +1022,7 @@ pub fn run_ui_command(app: &mut SoundApp, id: &str, p: &Value) -> Option<Result<
         "window.clip_list" | "window.clip_list_view" => toggle(&mut app.ui.show_clip_list),
         "window.track_list" => toggle(&mut app.ui.show_tracks_list),
         "window.narrow_mix" => toggle(&mut app.ui.narrow_mix),
+        "window.mix_racks" => toggle(&mut app.ui.mix_racks),
         "file.import_audio.cancel" => {
             let busy = app.imports.busy();
             crate::import::cancel_imports(app);

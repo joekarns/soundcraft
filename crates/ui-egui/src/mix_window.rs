@@ -555,6 +555,18 @@ fn section_label(ui: &Ui, r: Rect, text: &str, narrow: bool) {
 const STRIP_FOOT_H: f32 = 64.0;
 /// The least height of a strip's fader.
 const MIN_FADER_H: f32 = 120.0;
+/// The racks layout's fader, with its meter: short, as the fader section keeps a set height at the strip's foot.
+const RACKS_FADER_H: f32 = 200.0;
+/// The racks layout's row of Mute, Solo and the channel window's key, over the pan.
+const RACKS_TOP_ROW_H: f32 = 24.0;
+/// The racks layout's input and record row, between the fader and the footer.
+const RACKS_INPUT_ROW_H: f32 = 24.0;
+/// The least room between the last rack and the fader section, with the line between them.
+const RACKS_GAP: f32 = 10.0;
+/// The racks layout's name header across the top of the strip.
+const RACKS_HEADER_H: f32 = 18.0;
+/// The stereo pan knobs with their readouts, and the gap under them.
+const PAN_KNOBS_H: f32 = 54.0;
 /// How many lines of a track's comments the box at the foot of its strip shows.
 const COMMENTS_ROWS: usize = 6;
 /// The comments box's padding around its text.
@@ -608,6 +620,11 @@ struct StripCtx<'a> {
     deep_top: f32,
     /// The comments box's height, from [`comments_box_h`].
     comments_box_h: f32,
+    /// Racks over faders: the routing, inserts and sends at the top, a short fader section at the foot, and the name
+    /// in the track's colour at both ends (see [`racks_strip`]).
+    racks: bool,
+    /// The room kept between the fader and the footer: the input and record row, with racks over faders.
+    under_fader: f32,
 }
 
 impl StripCtx<'_> {
@@ -682,11 +699,13 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, place: StripPlace, scroll
     } else if track.is_folder() {
         ui.painter().rect_filled(Rect::from_min_size(column.min, vec2(column.width(), FOLDER_BAR_H)), 0.0, rgb(track.color));
     }
-    let mut y = r.min.y + STRIP_MARGIN;
+    let y = r.min.y + STRIP_MARGIN;
     let inner_w = r.width() - 2.0 * STRIP_MARGIN;
     let x0 = r.min.x + STRIP_MARGIN;
     let views = app.ui.mix_views.clone();
     let all = views.iter().any(|x| x == "all");
+    // The channel window lays out its own columns round the controls, so it keeps the classic order.
+    let racks = app.ui.mix_racks && !controls_only;
     let cx = StripCtx {
         track,
         id,
@@ -703,25 +722,141 @@ fn strip(app: &mut SoundApp, ui: &mut Ui, id: TrackId, place: StripPlace, scroll
         frame_sides,
         deep_top,
         comments_box_h: comments_box_h(ui),
+        racks,
+        under_fader: if racks { RACKS_INPUT_ROW_H } else { 0.0 },
     };
-    // Preamp and instrument rows keep their height on every strip so sections line up;
-    // their controls only appear on tracks with an input.
-    if !controls_only {
-        y = preamp_section(app, ui, &cx, y);
-        y = instrument_section(app, ui, &cx, y);
-        y = slot_sections(app, ui, &cx, y);
-        y = eq_section(ui, &cx, app.engine.session().sample_rate.hz() as f32, y);
-        y = io_section(app, ui, &cx, y);
-        y = group_selector(app, ui, &cx, y);
-    }
-    y = pan_section(app, ui, &cx, y);
-    y = toggle_rows(app, ui, &cx, y);
-    let needed = y - r.min.y + MIN_FADER_H + cx.foot_h();
-    fader_and_meter(app, ui, &cx, y);
+    let needed = if racks { racks_strip(app, ui, &cx, y) } else { classic_strip(app, ui, &cx, y, controls_only) };
     name_and_readout(app, ui, &cx);
     // Drawn last so keyboard focus reaches it after the fader and the volume readout, as it sits under them.
     let comments = if controls_only { None } else { comments_section(app, ui, &cx) };
     StripLayout { column, needed, comments }
+}
+
+/// The classic strip under its colour band, top down: preamp, instrument, inserts, sends, EQ curve, routing and group,
+/// then pan, the toggles and the fader, which fills the height down to the footer. Returns the height it needs.
+fn classic_strip(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32, controls_only: bool) -> f32 {
+    let r = cx.r;
+    // Preamp and instrument rows keep their height on every strip so sections line up;
+    // their controls only appear on tracks with an input.
+    if !controls_only {
+        y = preamp_section(app, ui, cx, y);
+        y = instrument_section(app, ui, cx, y);
+        y = slot_sections(app, ui, cx, y);
+        y = eq_section(ui, cx, app.engine.session().sample_rate.hz() as f32, y);
+        y = io_section(app, ui, cx, y);
+        y = group_selector(app, ui, cx, y);
+    }
+    y = pan_section(app, ui, cx, y);
+    y = toggle_rows(app, ui, cx, y);
+    let needed = y - r.min.y + MIN_FADER_H + cx.foot_h();
+    fader_and_meter(app, ui, cx, y);
+    needed
+}
+
+/// Racks over faders, as a console lays out a channel: the track's name on its colour, then the racks from the top
+/// (EQ curve, routing and group, preamp, instrument, inserts, sends), and at the foot a fader section of a set height:
+/// Mute, Solo and the channel window's key, pan, a short fader, the input and record row and the footer. The room
+/// between them stays empty, so the faders line up along the window's foot however many racks the Mix shows.
+/// Returns the height it needs.
+fn racks_strip(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -> f32 {
+    let r = cx.r;
+    y = name_header(ui, cx, y);
+    y = eq_section(ui, cx, app.engine.session().sample_rate.hz() as f32, y);
+    y = io_section(app, ui, cx, y);
+    y = group_selector(app, ui, cx, y);
+    y = preamp_section(app, ui, cx, y);
+    y = instrument_section(app, ui, cx, y);
+    y = slot_sections(app, ui, cx, y);
+    let section = RACKS_TOP_ROW_H + pan_height(app, cx) + RACKS_FADER_H + cx.under_fader + cx.foot_h();
+    let top = (r.max.y - section).max(y + RACKS_GAP);
+    // A line across the controls where the fader section starts.
+    let line_y = (top - RACKS_GAP / 2.0).round() + 0.5;
+    ui.painter().hline(cx.x0..=cx.x0 + cx.inner_w, line_y, Stroke::new(1.0, Tokens::current().border));
+    let below = mute_solo_channel_row(app, ui, cx, top);
+    let below = pan_section(app, ui, cx, below);
+    // The fader runs down to the input and record row, so it ends level on every strip.
+    fader_and_meter(app, ui, cx, below);
+    input_record_row(app, ui, cx, r.max.y - cx.foot_h() - cx.under_fader);
+    y - r.min.y + RACKS_GAP + section
+}
+
+/// The track's name across the top of its strip, on its colour. Returns where the racks under it start.
+fn name_header(ui: &mut Ui, cx: &StripCtx<'_>, y: f32) -> f32 {
+    let StripCtx { track, id, x0, inner_w, .. } = *cx;
+    let t = Tokens::current();
+    let hr = Rect::from_min_size(pos2(x0, y), vec2(inner_w, RACKS_HEADER_H));
+    let fill = rgb(track.color);
+    ui.painter().rect(hr, CornerRadius::same(2), fill, Stroke::new(1.0, t.border), StrokeKind::Inside);
+    let font = bold(11.0);
+    let shown = crate::name_fit::fit_to(ui.painter(), &track.name, &font, hr.width() - 8.0);
+    ui.painter().with_clip_rect(hr).text(pos2(hr.min.x + 4.0, hr.center().y), Align2::LEFT_CENTER, &shown, font, ink_on(fill));
+    // The name plate at the foot is the strip's own node, which selects and renames it: this one only repeats the name.
+    let resp = ui.interact(hr, ui.scope_id().with(("strip_header", id.0)), Sense::hover());
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, &track.name));
+    if shown != track.name {
+        let _ = resp.on_hover_text(&track.name);
+    }
+    hr.max.y + 4.0
+}
+
+/// The height [`pan_section`] takes on this strip.
+fn pan_height(app: &SoundApp, cx: &StripCtx<'_>) -> f32 {
+    let track = cx.track;
+    if surround_panned(app, track) {
+        surround_panner_h(cx.inner_w, output_format(app, track).has_height())
+    } else if !track.mixer.pan.is_empty() && track.kind != TrackKind::Vca {
+        PAN_KNOBS_H
+    } else {
+        0.0
+    }
+}
+
+/// The surround panner's side, for a strip `inner_w` wide.
+fn surround_panner_size(inner_w: f32) -> f32 {
+    (inner_w - 4.0).min(88.0)
+}
+
+/// The height the surround panner takes with the gap under it: its square, and a row of readouts under it, two with a
+/// height control.
+fn surround_panner_h(inner_w: f32, height: bool) -> f32 {
+    surround_panner_size(inner_w) + if height { 2.0 } else { 1.0 } * 11.0 + 6.0
+}
+
+/// A row of toggles, `w` wide at `x0`, `y` from the top, `gap` apart.
+fn toggle_row(ui: &mut Ui, x0: f32, y: f32, w: f32, gap: f32) -> Ui {
+    let mut row = ui.new_child(
+        egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x0, y), vec2(w, 20.0))).layout(egui::Layout::left_to_right(egui::Align::Min)),
+    );
+    row.spacing_mut().item_spacing.x = gap;
+    row
+}
+
+/// Mute, Solo and the channel window's key, side by side: the top row of the racks layout's fader section. The main
+/// output has no Mute or Solo, so its key keeps its place on the right.
+fn mute_solo_channel_row(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) -> f32 {
+    let StripCtx { track, x0, inner_w, .. } = *cx;
+    let gap = 3.0;
+    let bw = (inner_w - 2.0 * gap) / 3.0;
+    let mut row = toggle_row(ui, x0, y, inner_w, gap);
+    if track.kind == TrackKind::Master {
+        row.add_space(2.0 * (bw + gap));
+    } else {
+        mute_toggle(app, &mut row, cx, bw);
+        solo_toggle(app, &mut row, cx, bw);
+    }
+    let open = app.ui.channel_window == Some(track.id);
+    let label = crate::localized_format!("Channel window for {}", track.name);
+    if text_toggle(&mut row, vec2(bw, 18.0), "e", open, Tokens::current().accent, &label).clicked() {
+        let _ = app.run("window.channel", json!({"track": track.id.0}));
+    }
+    y + RACKS_TOP_ROW_H
+}
+
+/// Input monitoring and record enable, under the fader in the racks layout.
+fn input_record_row(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) {
+    let bw = (cx.inner_w - 6.0) / 2.0;
+    let mut row = toggle_row(ui, cx.x0, y + 3.0, cx.inner_w, 6.0);
+    input_record_toggles(app, &mut row, cx, bw);
 }
 
 /// Input gain stage ahead of the inserts (the track's trim). Only audio tracks have an input to trim:
@@ -1167,7 +1302,7 @@ fn pan_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -
     // Pan: a surround panner when the output is multichannel, else the stereo knobs.
     let out_fmt = output_format(app, track);
     if surround_panned(app, track) {
-        let size = (inner_w - 4.0).min(88.0);
+        let size = surround_panner_size(inner_w);
         let sp = track.mixer.surround.unwrap_or_else(|| {
             SurroundPan::from_stereo(if track.mixer.pan.len() == 1 { track.mixer.pan.first().copied().unwrap_or(0.0) } else { 0.0 })
         });
@@ -1185,7 +1320,7 @@ fn pan_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -
             };
             let _ = app.engine.execute_merged("mix.surround_pan", &params, &format!("span:{}", id.0));
         }
-        y += size + rows * 11.0 + 6.0;
+        y += surround_panner_h(inner_w, out_fmt.has_height());
     } else if !track.mixer.pan.is_empty() && track.kind != TrackKind::Vca {
         // A master fader has nothing to pan. The room for the knobs stays, so its fader is level with the others.
         let n = if soundcraft_mix::has_pan_and_sends(track.kind) { track.mixer.pan.len().min(2) } else { 0 };
@@ -1220,56 +1355,69 @@ fn pan_section(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -
                 let _ = app.engine.execute_merged("mix.pan", &json!({"track": id.0, "pan": v, "index": i}), &format!("pan:{}:{i}", id.0));
             }
         }
-        y += 54.0;
+        y += PAN_KNOBS_H;
     }
     y
 }
 
 /// Rec / Input / Solo / Mute.
 fn toggle_rows(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, mut y: f32) -> f32 {
-    let StripCtx { track, id, x0, inner_w, .. } = *cx;
-    let t = Tokens::current();
+    let StripCtx { track, x0, inner_w, .. } = *cx;
     // Rec / Input / Solo / Mute.
     let bw = (inner_w - 6.0) / 2.0;
-    let mut row = ui.new_child(
-        egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x0, y), vec2(inner_w, 20.0))).layout(egui::Layout::left_to_right(egui::Align::Min)),
-    );
-    row.spacing_mut().item_spacing.x = 6.0;
-    if track.kind.has_playlist() {
-        let input_label = crate::localized_format!("Input monitoring for {}", track.name);
-        let input = text_toggle(&mut row, vec2(bw, 18.0), "I", track.mixer.input_monitor, t.input, &input_label);
-        if input.on_hover_text(crate::solo_mute::record_input_hint()).clicked() {
-            let mods = row.input(|i| i.modifiers);
-            crate::solo_mute::record_input_click(app, id, mods, "mix.input_monitor", track.mixer.input_monitor);
-        }
-        let record_label = crate::localized_format!("Record enable for {}", track.name);
-        let record = rec_toggle(&mut row, vec2(bw, 18.0), track.mixer.record_arm, &record_label);
-        if record.on_hover_text(crate::solo_mute::record_input_hint()).clicked() {
-            let mods = row.input(|i| i.modifiers);
-            crate::solo_mute::record_input_click(app, id, mods, "mix.record_arm", track.mixer.record_arm);
-        }
-    }
+    let mut row = toggle_row(ui, x0, y, inner_w, 6.0);
+    input_record_toggles(app, &mut row, cx, bw);
     y += 22.0;
-    let mut row = ui.new_child(
-        egui::UiBuilder::new().max_rect(Rect::from_min_size(pos2(x0, y), vec2(inner_w, 20.0))).layout(egui::Layout::left_to_right(egui::Align::Min)),
-    );
-    row.spacing_mut().item_spacing.x = 6.0;
+    let mut row = toggle_row(ui, x0, y, inner_w, 6.0);
     if track.kind != TrackKind::Master {
-        let solo_label = crate::localized_format!("Solo for {}", track.name);
-        let solo = text_toggle(&mut row, vec2(bw, 18.0), "S", track.mixer.solo, t.solo, &solo_label);
-        if track.mixer.solo_safe {
-            crate::solo_mute::mark_solo_safe(&row, &solo, track.mixer.solo);
-        }
-        if solo.clicked() {
-            crate::solo_mute::solo_click(app, id, row.input(|i| i.modifiers));
-        }
-        let mute_label = crate::localized_format!("Mute for {}", track.name);
-        if text_toggle(&mut row, vec2(bw, 18.0), "M", track.mixer.mute, t.mute, &mute_label).clicked() {
-            crate::solo_mute::mute_click(app, id, row.input(|i| i.modifiers));
-        }
+        solo_toggle(app, &mut row, cx, bw);
+        mute_toggle(app, &mut row, cx, bw);
     }
     y += 26.0;
     y
+}
+
+/// Input monitoring and record enable, `bw` wide each, on a track that records.
+fn input_record_toggles(app: &mut SoundApp, row: &mut Ui, cx: &StripCtx<'_>, bw: f32) {
+    let StripCtx { track, id, .. } = *cx;
+    if !track.kind.has_playlist() {
+        return;
+    }
+    let t = Tokens::current();
+    let input_label = crate::localized_format!("Input monitoring for {}", track.name);
+    let input = text_toggle(row, vec2(bw, 18.0), "I", track.mixer.input_monitor, t.input, &input_label);
+    if input.on_hover_text(crate::solo_mute::record_input_hint()).clicked() {
+        let mods = row.input(|i| i.modifiers);
+        crate::solo_mute::record_input_click(app, id, mods, "mix.input_monitor", track.mixer.input_monitor);
+    }
+    let record_label = crate::localized_format!("Record enable for {}", track.name);
+    let record = rec_toggle(row, vec2(bw, 18.0), track.mixer.record_arm, &record_label);
+    if record.on_hover_text(crate::solo_mute::record_input_hint()).clicked() {
+        let mods = row.input(|i| i.modifiers);
+        crate::solo_mute::record_input_click(app, id, mods, "mix.record_arm", track.mixer.record_arm);
+    }
+}
+
+/// The Solo key, `bw` wide.
+fn solo_toggle(app: &mut SoundApp, row: &mut Ui, cx: &StripCtx<'_>, bw: f32) {
+    let StripCtx { track, id, .. } = *cx;
+    let solo_label = crate::localized_format!("Solo for {}", track.name);
+    let solo = text_toggle(row, vec2(bw, 18.0), "S", track.mixer.solo, Tokens::current().solo, &solo_label);
+    if track.mixer.solo_safe {
+        crate::solo_mute::mark_solo_safe(row, &solo, track.mixer.solo);
+    }
+    if solo.clicked() {
+        crate::solo_mute::solo_click(app, id, row.input(|i| i.modifiers));
+    }
+}
+
+/// The Mute key, `bw` wide.
+fn mute_toggle(app: &mut SoundApp, row: &mut Ui, cx: &StripCtx<'_>, bw: f32) {
+    let StripCtx { track, id, .. } = *cx;
+    let mute_label = crate::localized_format!("Mute for {}", track.name);
+    if text_toggle(row, vec2(bw, 18.0), "M", track.mixer.mute, Tokens::current().mute, &mute_label).clicked() {
+        crate::solo_mute::mute_click(app, id, row.input(|i| i.modifiers));
+    }
 }
 
 /// The fader and its meter.
@@ -1277,7 +1425,7 @@ fn fader_and_meter(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>, y: f32) {
     let StripCtx { track, id, narrow, x0, inner_w, r, .. } = *cx;
     let t = Tokens::current();
     // Fader + meter.
-    let fh = (r.max.y - cx.foot_h() - y).max(MIN_FADER_H);
+    let fh = (r.max.y - cx.foot_h() - cx.under_fader - y).max(MIN_FADER_H);
     let wide_meter = (if track.kind == TrackKind::Master { app.engine.session().main_format() } else { track.format }).channels() > 2;
     let fr = Rect::from_min_size(pos2(x0, y), vec2(inner_w * if wide_meter { 0.45 } else { 0.6 }, fh));
     if let Some(db) = fader(ui, fr, track.mixer.volume_db, ui.scope_id().with(("fader", id.0)), &format!("{} level", track.name)) {
@@ -1363,7 +1511,9 @@ fn name_and_readout(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) {
     let nr = Rect::from_min_size(pos2(x0, bottom - 26.0), vec2(inner_w, 18.0));
     // A folder's name plate keeps its colour when selected: a ring inside it in the text's colour, which reaches
     // 4.5:1 on the fill, marks the selection instead, so it shows by shape as well as by the strip's shade.
-    let (plate, ink) = if track.is_folder() {
+    // With racks over faders every name plate is on its track's colour, and marks the selection so.
+    let coloured = track.is_folder() || cx.racks;
+    let (plate, ink) = if coloured {
         (rgb(track.color), ink_on(rgb(track.color)))
     } else if selected {
         (t.name_field_sel, t.text_dark)
@@ -1371,7 +1521,7 @@ fn name_and_readout(app: &mut SoundApp, ui: &mut Ui, cx: &StripCtx<'_>) {
         (t.name_field, t.text_dark)
     };
     ui.painter().rect(nr, CornerRadius::same(2), plate, Stroke::new(1.0, Color32::BLACK), StrokeKind::Inside);
-    if selected && track.is_folder() {
+    if selected && coloured {
         ui.painter().rect_stroke(nr.shrink(SELECTED_RING_INSET), 1.0, Stroke::new(SELECTED_RING_W, ink), StrokeKind::Inside);
     }
     let mut text_r = nr;

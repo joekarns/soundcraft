@@ -168,7 +168,14 @@ pub(crate) fn insert_slot(app: &mut SoundApp, ui: &mut Ui, track: &Track, slot: 
     match &ins {
         None => empty_slot(ui.painter(), r, resp.hovered(), Mark::Dot),
         Some(i) => {
-            let faces = if i.bypass { t.slot_bypassed } else { t.slot_face };
+            // With racks over faders an active plugin stands out from the empty and bypassed slots round it.
+            let faces = if i.bypass {
+                t.slot_bypassed
+            } else if app.ui.mix_racks {
+                t.slot_active
+            } else {
+                t.slot_face
+            };
             let color = if info.is_some() { t.text } else { t.text_dim };
             used_slot(ui.painter(), r, faces, Mark::Dot, name, color, None);
         }
@@ -315,9 +322,20 @@ mod tests {
     fn the_dots_focus_ring_stands_out_on_every_used_slot_face() {
         for (name, t) in [("dark", Tokens::DARK), ("light", Tokens::LIGHT)] {
             let ring = dot_focus_colour(&t);
-            for face in t.slot_face.iter().chain(&t.slot_bypassed) {
+            for face in t.slot_face.iter().chain(&t.slot_bypassed).chain(&t.slot_active) {
                 let ratio = contrast(ring, *face);
                 assert!(ratio >= 3.0, "{name}: focus ring {ring:?} on {face:?} is only {ratio:.2}:1");
+            }
+        }
+    }
+
+    /// An active plugin's name, in the slot's text colour, reads at 4.5:1 on either face of the racks layout's highlight.
+    #[test]
+    fn an_active_inserts_name_reads_on_its_highlight() {
+        for (name, t) in [("dark", Tokens::DARK), ("light", Tokens::LIGHT)] {
+            for face in t.slot_active {
+                let ratio = contrast(t.text, face);
+                assert!(ratio >= 4.5, "{name}: text {:?} on {face:?} is only {ratio:.2}:1", t.text);
             }
         }
     }
